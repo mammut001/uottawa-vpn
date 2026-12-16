@@ -217,25 +217,59 @@ private struct ChallengeView: View {
     @State private var answer = ""
     @FocusState private var focused: Bool
 
+    private var isMicrosoftCode: Bool {
+        !challenge.isSecret && challenge.message.localizedCaseInsensitiveContains("Microsoft verification code")
+    }
+
     var body: some View {
-        if !challenge.message.isEmpty {
-            Text(verbatim: challenge.message)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        Group {
-            if challenge.isSecret {
-                SecureField(text: $answer, prompt: Text(verbatim: challenge.label)) { Text(verbatim: challenge.label) }
-            } else {
-                TextField(text: $answer, prompt: Text(verbatim: challenge.label)) { Text(verbatim: challenge.label) }
-                    .textContentType(.oneTimeCode)
-                    .autocorrectionDisabled()
+        if isMicrosoftCode {
+            VStack(spacing: 6) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.tint)
+                Text("Microsoft verification code")
+                    .font(.headline)
+                Text("Enter the code from Microsoft Authenticator.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
+
+            TextField(text: $answer, prompt: Text(verbatim: "000000")) { Text("Microsoft verification code") }
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .font(.system(size: 26, weight: .medium, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .textContentType(.oneTimeCode)
+                .autocorrectionDisabled()
+                .focused($focused)
+                .onAppear { focused = true }
+                .padding(.vertical, 8)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(focused ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: focused ? 2 : 1))
+        } else {
+            // Any other server prompt: show it as the server wrote it.
+            if !challenge.message.isEmpty {
+                Text(verbatim: challenge.message)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            Group {
+                if challenge.isSecret {
+                    SecureField(text: $answer, prompt: Text(verbatim: challenge.label)) { Text(verbatim: challenge.label) }
+                } else {
+                    TextField(text: $answer, prompt: Text(verbatim: challenge.label)) { Text(verbatim: challenge.label) }
+                        .autocorrectionDisabled()
+                }
+            }
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onAppear { focused = true }
         }
-        .labelsHidden()
-        .textFieldStyle(.roundedBorder)
-        .focused($focused)
-        .onAppear { focused = true }
         HStack {
             WideButton(title: "Cancel", action: actions.cancel)
             WideButton(title: "Continue", prominent: true) {

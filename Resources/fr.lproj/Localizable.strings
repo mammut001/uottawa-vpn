@@ -49,3 +49,5 @@
 "Your uOttawa VPN session expires in less than 15 minutes." = "Votre session uOttawa VPN expire dans moins de 15 minutes.";
 "VPN disconnected" = "VPN déconnecté";
 "The uOttawa VPN connection dropped unexpectedly." = "La connexion uOttawa VPN a été interrompue de façon inattendue.";
+"Microsoft verification code" = "Code de vérification Microsoft";
+"Enter the code from Microsoft Authenticator." = "Entrez le code de Microsoft Authenticator.";
