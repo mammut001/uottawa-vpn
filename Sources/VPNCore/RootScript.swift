@@ -17,17 +17,19 @@ public struct RootScript: Sendable {
     /// Extra openconnect options. Only used by the integration test.
     public var extraArguments: [String]
     public var openTimeout: Int
+    public var cookieTimeout: Int
     public var killAfter: Int
 
     public init(runDirectory: String, allowedExecutables: [String], runningCheck: [String],
                 allowedDomain: String, extraArguments: [String] = [],
-                openTimeout: Int = 30, killAfter: Int = 30) {
+                openTimeout: Int = 30, cookieTimeout: Int = 600, killAfter: Int = 30) {
         self.runDirectory = runDirectory
         self.allowedExecutables = allowedExecutables
         self.runningCheck = runningCheck
         self.allowedDomain = allowedDomain
         self.extraArguments = extraArguments
         self.openTimeout = openTimeout
+        self.cookieTimeout = cookieTimeout
         self.killAfter = killAfter
     }
 
@@ -134,7 +136,9 @@ public struct RootScript: Sendable {
         wait "$watchdog" 2>/dev/null
 
         cookie= fingerprint= resolve= url=
-        IFS= read -r -t 30 cookie <&3 || die 'incomplete request'
+        # Approval comes first and sign-in second, so this wait includes typing the MFA code.
+        IFS= read -r -t \(cookieTimeout) cookie <&3 || die 'incomplete request'
+        [ "$cookie" != stop ] || die 'cancelled before connecting'
         IFS= read -r -t 10 fingerprint <&3 || die 'incomplete request'
         IFS= read -r -t 10 resolve <&3 || die 'incomplete request'
         IFS= read -r -t 10 url <&3 || die 'incomplete request'

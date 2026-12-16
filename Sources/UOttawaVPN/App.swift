@@ -12,17 +12,32 @@ enum Main {
             return
         }
         #endif
-        UOttawaVPNApp.main()
+        // Plain AppKit: the whole UI is a status item popover, and a SwiftUI `App` would
+        // insist on a scene (an empty Settings window that macOS is happy to open).
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            let delegate = AppDelegate()
+            app.delegate = delegate
+            app.setActivationPolicy(.accessory)
+            app.mainMenu = editMenu()
+            withExtendedLifetime(delegate) { app.run() }
+        }
     }
-}
 
-struct UOttawaVPNApp: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-
-    // The UI lives in a status item popover (see StatusItemController). This empty scene
-    // only exists so SwiftUI sets up the app and its Edit menu (copy and paste in fields).
-    var body: some Scene {
-        Settings { EmptyView() }
+    /// Never visible, but copy and paste in the text fields go through it.
+    @MainActor private static func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let item = NSMenuItem()
+        item.submenu = edit
+        let main = NSMenu()
+        main.addItem(item)
+        return main
     }
 }
 
@@ -38,8 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         makeAuthenticator: { openconnect, server in AuthDriver(executable: openconnect, server: server.url) },
         launcher: TunnelLauncher(sudoPath: "/usr/bin/sudo"),
         notifier: notifier,
-        adminPrompt: { String(localized: "uOttawa VPN needs an administrator password to set up the VPN tunnel.") },
-        unlockReason: { String(localized: "use your saved uOttawa VPN login") }
+        adminPrompt: { String(localized: "uOttawa VPN needs an administrator password to set up the VPN tunnel.") }
     ))
 
     func applicationDidFinishLaunching(_ notification: Notification) {

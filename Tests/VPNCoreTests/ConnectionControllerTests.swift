@@ -6,7 +6,7 @@ private final class FakeStore: CredentialStore, @unchecked Sendable {
     var loadError: CredentialError?
     var loads = 0
     func savedUsername() -> String? { stored?.username }
-    func load(reason: String) async throws -> Credential {
+    func load() async throws -> Credential {
         loads += 1
         if let loadError { throw loadError }
         guard let stored else { throw CredentialError.unavailable }
@@ -51,6 +51,8 @@ private final class FakeTunnel: TunnelHandle, @unchecked Sendable {
     let stops = Box(0)
     let alive = Box(true)
     var exitsOnStop = true
+    let started = Box(false)
+    func start(_ auth: AuthResult) throws { started.mutate { $0 = true } }
     func stop() {
         stops.mutate { $0 += 1 }
         if exitsOnStop { log.mutate { if !$0.contains("__UOVPN_EXIT__") { $0 += "__UOVPN_EXIT__ 0\n" } } }
@@ -64,9 +66,10 @@ private final class FakeLauncher: TunnelLaunching, @unchecked Sendable {
     let tunnel = FakeTunnel()
     var error: TunnelError?
     let launches = Box(0)
-    func launch(_ auth: AuthResult, openconnect: String, prompt: String) async throws -> TunnelHandle {
+    func prepare(openconnect: String, prompt: String) async throws -> TunnelHandle {
         launches.mutate { $0 += 1 }
         if let error { throw error }
+        tunnel.log.mutate { $0 = "" }  // like the real launcher, which starts a fresh log
         return tunnel
     }
 }
@@ -95,7 +98,7 @@ final class ConnectionControllerTests: XCTestCase {
             processes: processes, credentials: store,
             makeAuthenticator: { [unowned self] _, _ in self.auth },
             launcher: launcher, notifier: notifier,
-            adminPrompt: { "prompt" }, unlockReason: { "reason" })
+            adminPrompt: { "prompt" })
         deps.pollInterval = 0.02
         deps.connectTimeout = connectTimeout
         deps.disconnectTimeout = 0.5
@@ -234,9 +237,12 @@ final class ConnectionControllerTests: XCTestCase {
 
     func testAdminPromptCancelled() async throws {
         launcher.error = .authorizationCancelled
+        store.stored = Credential(server: .students, username: "placeholder-user", password: "p")
         let c = make()
-        connect(c)
+        c.connectWithSavedCredential()
         try await wait("failed") { c.state == .failed(.authorizationCancelled, log: "") }
+        XCTAssertEqual(store.loads, 0, "the saved login is not read without approval")
+        XCTAssertEqual(auth.runs, 0)
     }
 
     func testChallengeRoundTrip() async throws {
@@ -256,9 +262,11 @@ final class ConnectionControllerTests: XCTestCase {
         let c = make()
         connect(c)
         try await wait("challenge") { c.state == .challenge(self.auth.challenge!) }
+        XCTAssertEqual(launcher.launches.value, 1, "approval comes before the code is asked for")
         c.cancel()
         try await wait("disconnected") { c.state == .disconnected }
-        XCTAssertEqual(launcher.launches.value, 0)
+        XCTAssertFalse(launcher.tunnel.started.value)
+        XCTAssertGreaterThan(launcher.tunnel.stops.value, 0)
     }
 
     func testSavesOnlyAfterSuccess() async throws {

@@ -24,10 +24,11 @@ public enum CredentialError: Error, Equatable {
 }
 
 public protocol CredentialStore: Sendable {
-    /// Username of the saved credential, without reading the password or prompting.
+    /// Username of the saved credential, without reading the password.
     func savedUsername() -> String?
-    /// Reads the credential behind a user-presence check. Throws `CredentialError`.
-    func load(reason: String) async throws -> Credential
+    /// Reads the credential. Only called after the user approved the connection with
+    /// Touch ID or their password. Throws `CredentialError`.
+    func load() async throws -> Credential
     func save(_ credential: Credential) throws
     func delete() throws
 }
@@ -91,7 +92,6 @@ public final class ConnectionController {
         public var launcher: TunnelLaunching
         public var notifier: Notifying
         public var adminPrompt: () -> String
-        public var unlockReason: () -> String
         public var pollInterval: TimeInterval = 0.5
         public var connectTimeout: TimeInterval = 60
         public var disconnectTimeout: TimeInterval = 45
@@ -100,7 +100,7 @@ public final class ConnectionController {
                     credentials: CredentialStore,
                     makeAuthenticator: @escaping (String, VPNServer) -> Authenticating,
                     launcher: TunnelLaunching, notifier: Notifying,
-                    adminPrompt: @escaping () -> String, unlockReason: @escaping () -> String) {
+                    adminPrompt: @escaping () -> String) {
             self.locateOpenConnect = locateOpenConnect
             self.processes = processes
             self.credentials = credentials
@@ -108,7 +108,6 @@ public final class ConnectionController {
             self.launcher = launcher
             self.notifier = notifier
             self.adminPrompt = adminPrompt
-            self.unlockReason = unlockReason
         }
     }
 
@@ -151,11 +150,10 @@ public final class ConnectionController {
     public func connectWithSavedCredential() {
         guard canStart else { return }
         let store = deps.credentials
-        let reason = deps.unlockReason()
         begin { [weak self] in
             await self?.run(remember: false) { [weak self] in
                 self?.state = .connecting(.unlocking)
-                return try await store.load(reason: reason)
+                return try await store.load()
             }
         }
     }
@@ -163,7 +161,7 @@ public final class ConnectionController {
     private func begin(_ body: @escaping @MainActor () async -> Void) {
         stopRequested = false
         stopRequestedAt = nil
-        state = .connecting(.authenticating)
+        state = .connecting(.authorizing)
         task = Task { @MainActor [weak self] in
             await body()
             self?.task = nil
@@ -219,6 +217,32 @@ public final class ConnectionController {
             state = .failed(.alreadyRunning, log: "")
             return
         }
+
+        // Approval first: it is the one Touch ID of the whole flow, and afterwards nothing
+        // but a possible verification code stands between the user and the connection.
+        state = .connecting(.authorizing)
+        let handle: TunnelHandle
+        do {
+            handle = try await deps.launcher.prepare(openconnect: openconnect, prompt: deps.adminPrompt())
+        } catch TunnelError.authorizationCancelled {
+            state = .failed(.authorizationCancelled, log: "")
+            return
+        } catch TunnelError.alreadyRunning {
+            state = .failed(.alreadyRunning, log: "")
+            return
+        } catch is CancellationError {
+            state = .disconnected
+            return
+        } catch TunnelError.launchFailed(let detail) {
+            state = .failed(.launch(detail), log: LogSanitizer.sanitize(detail))
+            return
+        } catch {
+            state = .failed(.launch(error.localizedDescription), log: "")
+            return
+        }
+        // Every early return below leaves a root supervisor waiting; this sends it away.
+        var handedOver = false
+        defer { if !handedOver { handle.stop() } }
 
         let cred: Credential
         do {
@@ -280,27 +304,13 @@ public final class ConnectionController {
             return
         }
 
-        state = .connecting(.authorizing)
-        let handle: TunnelHandle
         do {
-            handle = try await deps.launcher.launch(result, openconnect: openconnect, prompt: deps.adminPrompt())
-        } catch TunnelError.authorizationCancelled {
-            state = .failed(.authorizationCancelled, log: "")
-            return
-        } catch TunnelError.alreadyRunning {
-            state = .failed(.alreadyRunning, log: "")
-            return
-        } catch is CancellationError {
-            state = .disconnected
-            return
-        } catch TunnelError.launchFailed(let detail) {
-            state = .failed(.launch(detail), log: LogSanitizer.sanitize(detail))
-            return
+            try handle.start(result)
         } catch {
-            state = .failed(.launch(error.localizedDescription), log: "")
+            state = .failed(.launch("could not hand the session to the root helper"), log: "")
             return
         }
-
+        handedOver = true
         tunnel = handle
         state = .connecting(.startingTunnel)
         if Task.isCancelled { disconnect() }

@@ -115,8 +115,9 @@ final class RealOpenConnectTests: XCTestCase {
             extraArguments: ["--no-dtls", "--script-tun", "--script", "exec /bin/sleep 5"],
             openTimeout: 10, killAfter: 10)
         let handle = try await TunnelLauncher(script: script, privileged: false)
-            .launch(auth, openconnect: openconnect, prompt: "unused")
+            .prepare(openconnect: openconnect, prompt: "unused")
         defer { handle.stop() }
+        try handle.start(auth)
 
         var status: TunnelLogStatus { TunnelLogParser.parse(handle.readLog()) }
         try await waitUntil("configured + expiry") { status.isConfigured && status.expiry != nil }

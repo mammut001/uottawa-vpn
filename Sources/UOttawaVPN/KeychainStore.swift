@@ -1,10 +1,9 @@
 import Foundation
-import LocalAuthentication
 import Security
 import VPNCore
 
-/// One generic-password item in the login Keychain. Reading the password is gated by
-/// `LAContext` (Touch ID, or the Mac password).
+/// One generic-password item in the login Keychain. It is only read after the user has
+/// approved the connection (Touch ID through sudo, or the administrator password).
 struct KeychainStore: CredentialStore {
     private let service = "io.github.mammut001.uottawavpn"
 
@@ -23,22 +22,7 @@ struct KeychainStore: CredentialStore {
         return attributes[kSecAttrAccount as String] as? String
     }
 
-    func load(reason: String) async throws -> Credential {
-        let context = LAContext()
-        do {
-            let ok = try await withTaskCancellationHandler {
-                try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-            } onCancel: {
-                context.invalidate()
-            }
-            guard ok else { throw CredentialError.cancelled }
-        } catch let error as LAError {
-            switch error.code {
-            case .userCancel, .appCancel, .systemCancel: throw CredentialError.cancelled
-            default: throw CredentialError.unavailable
-            }
-        }
-
+    func load() async throws -> Credential {
         var query = baseQuery
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnAttributes as String] = true

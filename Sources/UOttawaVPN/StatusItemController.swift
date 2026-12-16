@@ -37,6 +37,13 @@ final class StatusItemController: NSObject {
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    /// Shows the panel if needed and gives it the keyboard, so a code can be typed right away.
+    private func focus() {
+        show()
+        NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
     private func observe() {
         let current = withObservationTracking {
             state()
@@ -60,9 +67,14 @@ final class StatusItemController: NSObject {
         image?.isTemplate = true
         item.button?.image = image
 
-        // A code is waiting to be typed: bring the panel up, it may have closed behind Touch ID.
+        // While connecting, the Touch ID sheet and other apps take focus. A transient popover
+        // would close and leave the user hunting for the code field, so keep it open.
+        switch state {
+        case .connecting, .challenge: popover.behavior = .applicationDefined
+        default: popover.behavior = .transient
+        }
         if case .challenge = state {
-            if !wasChallenged { show() }
+            if !wasChallenged { focus() }
             wasChallenged = true
         } else {
             wasChallenged = false

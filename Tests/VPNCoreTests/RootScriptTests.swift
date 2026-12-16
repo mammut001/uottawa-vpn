@@ -70,8 +70,9 @@ final class RootScriptTests: XCTestCase {
 
     private func launch(_ auth: AuthResult? = nil) async throws -> TunnelHandle {
         let handle = try await TunnelLauncher(script: script, privileged: false)
-            .launch(auth ?? self.auth, openconnect: fake, prompt: "unused")
+            .prepare(openconnect: fake, prompt: "unused")
         handles.append(handle)
+        try handle.start(auth ?? self.auth)
         return handle
     }
 
@@ -350,8 +351,9 @@ final class RootScriptTests: XCTestCase {
         try writeExecutable("#!/bin/bash\nprintf '%s\\n' \"$1\" >> \"$(dirname \"$0\")/sudo-called\"\n" + body, to: sudo)
         let handle = try await TunnelLauncher(script: script, privileged: false, sudoPath: sudo,
                                               touchIDEnabled: { touchID })
-            .launch(auth, openconnect: fake, prompt: "unused")
+            .prepare(openconnect: fake, prompt: "unused")
         handles.append(handle)
+        try handle.start(auth)
         try await waitUntil("tunnel up") { self.status.isConfigured }
     }
 
@@ -381,6 +383,26 @@ final class RootScriptTests: XCTestCase {
             try text.write(toFile: path, atomically: true, encoding: .utf8)
             XCTAssertEqual(TunnelLauncher.isTouchIDEnabledForSudo(config: path), expected, text)
         }
+    }
+
+    func testNothingConnectsUntilTheSessionIsHandedOver() async throws {
+        let handle = try await TunnelLauncher(script: script, privileged: false)
+            .prepare(openconnect: fake, prompt: "unused")
+        handles.append(handle)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertNil(status.pid)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/argv"))
+        try handle.start(auth)
+        try await waitUntil("tunnel up") { self.status.isConfigured }
+    }
+
+    func testStoppingBeforeSignInFinishedEndsTheSupervisor() async throws {
+        let handle = try await TunnelLauncher(script: script, privileged: false)
+            .prepare(openconnect: fake, prompt: "unused")
+        handle.stop()
+        try await waitUntil("exit marker") { self.status.exitStatus != nil }
+        XCTAssertEqual(status.error, "cancelled before connecting")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/argv"))
     }
 
     func testSupervisorGivesUpIfTheAppNeverShowsUp() async throws {

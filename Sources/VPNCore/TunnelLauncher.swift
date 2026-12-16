@@ -7,6 +7,8 @@ public enum TunnelError: Error, Equatable, Sendable {
 }
 
 public protocol TunnelHandle: AnyObject, Sendable {
+    /// Hands the authenticated session to the waiting root supervisor, which then connects.
+    func start(_ auth: AuthResult) throws
     /// Asks the root supervisor to stop openconnect. Idempotent, needs no privileges.
     func stop()
     func readLog() -> String
@@ -14,7 +16,9 @@ public protocol TunnelHandle: AnyObject, Sendable {
 }
 
 public protocol TunnelLaunching: Sendable {
-    func launch(_ auth: AuthResult, openconnect: String, prompt: String) async throws -> TunnelHandle
+    /// Gets administrator approval and starts the root supervisor. Nothing connects until
+    /// `TunnelHandle.start`; `TunnelHandle.stop` before that makes the supervisor exit.
+    func prepare(openconnect: String, prompt: String) async throws -> TunnelHandle
 }
 
 /// Starts the root supervisor through one administrator prompt and hands it the cookie
@@ -73,7 +77,7 @@ public struct TunnelLauncher: TunnelLaunching {
                 script.launcher, fifo, openconnect, script.supervisor, prompt]
     }
 
-    public func launch(_ auth: AuthResult, openconnect: String, prompt: String) async throws -> TunnelHandle {
+    public func prepare(openconnect: String, prompt: String) async throws -> TunnelHandle {
         // Per-user temp dir, fresh random name, mode 0700. Holds only a FIFO, and only briefly.
         var template = Array((NSTemporaryDirectory() as NSString)
             .appendingPathComponent("uottawa-vpn.XXXXXXXX").utf8CString)
@@ -116,14 +120,7 @@ public struct TunnelLauncher: TunnelLaunching {
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
         _ = fcntl(fd, F_SETNOSIGPIPE, 1)
 
-        let handle = FIFOTunnelHandle(fd: fd, logPath: script.logPath)
-        let request = [auth.cookie, auth.fingerprint, auth.resolve, auth.connectURL]
-            .map { $0 + "\n" }.joined()
-        guard handle.write(request) else {
-            handle.stop()
-            throw TunnelError.launchFailed("could not hand the session to the root helper")
-        }
-        return handle
+        return FIFOTunnelHandle(fd: fd, logPath: script.logPath)
     }
 
     private static func run(_ executable: String, _ arguments: [String]) async throws -> (Int32, String, String) {
@@ -169,6 +166,15 @@ final class FIFOTunnelHandle: TunnelHandle, @unchecked Sendable {
     }
 
     deinit { stop() }
+
+    func start(_ auth: AuthResult) throws {
+        let request = [auth.cookie, auth.fingerprint, auth.resolve, auth.connectURL]
+            .map { $0 + "\n" }.joined()
+        guard write(request) else {
+            stop()
+            throw TunnelError.launchFailed("could not hand the session to the root helper")
+        }
+    }
 
     func write(_ text: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
