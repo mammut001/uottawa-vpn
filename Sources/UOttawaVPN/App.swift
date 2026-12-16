@@ -46,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let notifier = SystemNotifier()
     private var statusItem: StatusItemController?
 
-    lazy var controller: ConnectionController = ConnectionController(dependencies: .init(
+    lazy var controller: ConnectionController = {
+        var dependencies = ConnectionController.Dependencies(
         locateOpenConnect: { OpenConnect.locate() },
         processes: SystemProcessLister(),
         credentials: KeychainStore(),
@@ -54,7 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launcher: TunnelLauncher(sudoPath: "/usr/bin/sudo"),
         notifier: notifier,
         adminPrompt: { String(localized: "uOttawa VPN needs an administrator password to set up the VPN tunnel.") }
-    ))
+        )
+        dependencies.lookUpPublicIP = { await PublicIP.lookup() }
+        return ConnectionController(dependencies: dependencies)
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         notifier.start()

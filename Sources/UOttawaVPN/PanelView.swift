@@ -292,7 +292,8 @@ private struct ConnectedView: View {
         TimelineView(.periodic(from: info.since, by: 1)) { context in
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                 row("Time connected", Self.clock(context.date.timeIntervalSince(info.since)))
-                row("VPN IP", info.address)
+                row("Public IP", Self.text(for: info.publicIP))
+                row("Internal IP", info.address)
                 if let expiry = info.expiry {
                     let left = expiry.timeIntervalSince(context.date)
                     row("Session expires in", left > 0 ? Self.clock(left) : "0:00:00")
@@ -310,6 +311,14 @@ private struct ConnectedView: View {
                 .textSelection(.enabled)
                 .gridColumnAlignment(.trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    static func text(for status: PublicIPStatus) -> String {
+        switch status {
+        case .checking: return "…"
+        case .known(let address): return address
+        case .unavailable: return "—"
         }
     }
 

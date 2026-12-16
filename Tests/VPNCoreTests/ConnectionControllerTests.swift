@@ -92,7 +92,8 @@ final class ConnectionControllerTests: XCTestCase {
     private var notifier: FakeNotifier!
     private var installed = true
 
-    private func make(connectTimeout: TimeInterval = 60) -> ConnectionController {
+    private func make(connectTimeout: TimeInterval = 60,
+                      publicIP: @escaping @Sendable () async -> String? = { nil }) -> ConnectionController {
         var deps = ConnectionController.Dependencies(
             locateOpenConnect: { [unowned self] in self.installed ? "/fake/openconnect" : nil },
             processes: processes, credentials: store,
@@ -100,6 +101,7 @@ final class ConnectionControllerTests: XCTestCase {
             launcher: launcher, notifier: notifier,
             adminPrompt: { "prompt" })
         deps.pollInterval = 0.02
+        deps.lookUpPublicIP = publicIP
         deps.connectTimeout = connectTimeout
         deps.disconnectTimeout = 0.5
         return ConnectionController(dependencies: deps)
@@ -142,6 +144,36 @@ final class ConnectionControllerTests: XCTestCase {
         try await wait("disconnected") { c.state == .disconnected }
         XCTAssertGreaterThan(launcher.tunnel.stops.value, 0)
         XCTAssertEqual(notifier.drops, 0)
+    }
+
+    func testPublicIPIsLookedUpOnceConnected() async throws {
+        let lookups = Box(0)
+        let c = make { lookups.mutate { $0 += 1 }; return "203.0.113.25" }
+        try await bringUp(c)
+        try await wait("public ip") {
+            if case .connected(let i) = c.state { return i.publicIP == .known("203.0.113.25") }; return false
+        }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(lookups.value, 1)
+        c.disconnect()
+        try await wait("disconnected") { c.state == .disconnected }
+    }
+
+    func testFailedPublicIPLookupLeavesTheTunnelUp() async throws {
+        let c = make { nil }
+        try await bringUp(c)
+        try await wait("unavailable") {
+            if case .connected(let i) = c.state { return i.publicIP == .unavailable }; return false
+        }
+        c.disconnect()
+        try await wait("disconnected") { c.state == .disconnected }
+    }
+
+    func testPublicIPParsing() {
+        XCTAssertEqual(PublicIP.parse("203.0.113.25\n"), "203.0.113.25")
+        XCTAssertEqual(PublicIP.parse("2001:db8::1"), "2001:db8::1")
+        XCTAssertNil(PublicIP.parse("<html>Sign in to the network</html>"))
+        XCTAssertNil(PublicIP.parse(""))
     }
 
     func testExpiryIsShownAndScheduledOnce() async throws {

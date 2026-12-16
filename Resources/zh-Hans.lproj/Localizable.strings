@@ -23,7 +23,6 @@
 "Continue" = "继续";
 "Disconnect" = "断开连接";
 "Time connected" = "已连接时长";
-"VPN IP" = "VPN IP";
 "Session expires in" = "会话剩余";
 "Retry" = "重试";
 "Log" = "日志";
@@ -51,3 +50,5 @@
 "The uOttawa VPN connection dropped unexpectedly." = "uOttawa VPN 连接意外中断。";
 "Microsoft verification code" = "Microsoft 验证码";
 "Enter the code from Microsoft Authenticator." = "输入 Microsoft Authenticator 里的验证码";
+"Public IP" = "出口 IP";
+"Internal IP" = "内网 IP";

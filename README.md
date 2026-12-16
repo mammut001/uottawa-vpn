@@ -63,3 +63,9 @@ open "dist/uOttawa VPN.app"
   计划在之后内置 openconnect 并改用特权 helper 来解决。
 - Touch ID 验证由应用在读取钥匙串条目前执行，条目本身没有绑定生物识别访问控制。
 - 只测试过研究生入口，教职员工入口未测试。
+
+## Network requests
+
+Besides the VPN itself, the app makes one request to https://api.ipify.org after it connects, to show your public IP address.
+
+除了 VPN 本身，app 只在连上之后请求一次 https://api.ipify.org，用来显示出口 IP。

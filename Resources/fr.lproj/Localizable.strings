@@ -23,7 +23,6 @@
 "Continue" = "Continuer";
 "Disconnect" = "Se déconnecter";
 "Time connected" = "Connecté depuis";
-"VPN IP" = "IP VPN";
 "Session expires in" = "Expire dans";
 "Retry" = "Réessayer";
 "Log" = "Journal";
@@ -51,3 +50,5 @@
 "The uOttawa VPN connection dropped unexpectedly." = "La connexion uOttawa VPN a été interrompue de façon inattendue.";
 "Microsoft verification code" = "Code de vérification Microsoft";
 "Enter the code from Microsoft Authenticator." = "Entrez le code de Microsoft Authenticator.";
+"Public IP" = "IP publique";
+"Internal IP" = "IP interne";

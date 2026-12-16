@@ -12,7 +12,8 @@ enum Snapshots {
         app.setActivationPolicy(.prohibited)
         let challenge = Challenge(message: "Enter Your Microsoft verification code", label: "Response:", isSecret: false)
         let connected = ConnectedInfo(since: Date().addingTimeInterval(-3725), address: "192.0.2.10",
-                                      expiry: Date().addingTimeInterval(9 * 3600 + 125))
+                                      expiry: Date().addingTimeInterval(9 * 3600 + 125),
+                                      publicIP: .known("203.0.113.25"))
         let cases: [(String, ConnectionState, String?, Bool)] = [
             ("01-form", .disconnected, nil, true),
             ("02-saved", .disconnected, "placeholder-user", true),

@@ -44,12 +44,20 @@ public struct ConnectedInfo: Equatable, Sendable {
     public var since: Date
     public var address: String
     public var expiry: Date?
+    public var publicIP: PublicIPStatus
 
-    public init(since: Date, address: String, expiry: Date?) {
+    public init(since: Date, address: String, expiry: Date?, publicIP: PublicIPStatus = .checking) {
         self.since = since
         self.address = address
         self.expiry = expiry
+        self.publicIP = publicIP
     }
+}
+
+public enum PublicIPStatus: Equatable, Sendable {
+    case checking
+    case known(String)
+    case unavailable
 }
 
 public enum Failure: Equatable, Sendable {
@@ -92,6 +100,7 @@ public final class ConnectionController {
         public var launcher: TunnelLaunching
         public var notifier: Notifying
         public var adminPrompt: () -> String
+        public var lookUpPublicIP: @Sendable () async -> String? = { nil }
         public var pollInterval: TimeInterval = 0.5
         public var connectTimeout: TimeInterval = 60
         public var disconnectTimeout: TimeInterval = 45
@@ -324,6 +333,9 @@ public final class ConnectionController {
         var scheduledExpiry: Date?
         var missingProcessPolls = 0
         var timedOut = false
+        let publicIP = PublicIPBox()
+        var lookup: Task<Void, Never>?
+        defer { lookup?.cancel() }
 
         while true {
             let text = handle.readLog()
@@ -363,7 +375,15 @@ public final class ConnectionController {
             } else if let address = status.address {
                 let since = connectedSince ?? Date()
                 connectedSince = since
-                let info = ConnectedInfo(since: since, address: address, expiry: status.expiry)
+                if lookup == nil {
+                    let look = deps.lookUpPublicIP
+                    lookup = Task { @MainActor in
+                        let found = await look()
+                        publicIP.status = found.map(PublicIPStatus.known) ?? .unavailable
+                    }
+                }
+                let info = ConnectedInfo(since: since, address: address, expiry: status.expiry,
+                                         publicIP: publicIP.status)
                 if state != .connected(info) { state = .connected(info) }
                 if let expiry = status.expiry, expiry != scheduledExpiry {
                     scheduledExpiry = expiry
@@ -382,6 +402,10 @@ public final class ConnectionController {
                 DispatchQueue.global().asyncAfter(deadline: .now() + .nanoseconds(Int(nanos))) { c.resume() }
             }
         }
+    }
+
+    @MainActor private final class PublicIPBox {
+        var status = PublicIPStatus.checking
     }
 
     static func displayLog(_ text: String) -> String {
