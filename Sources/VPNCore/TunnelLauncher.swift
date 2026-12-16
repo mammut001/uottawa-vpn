@@ -22,11 +22,43 @@ public protocol TunnelLaunching: Sendable {
 public struct TunnelLauncher: TunnelLaunching {
     private let script: RootScript
     private let privileged: Bool
+    private let sudoPath: String?
+    private let touchIDEnabled: @Sendable () -> Bool
 
+    /// With a `sudoPath`, and Touch ID enabled for sudo, approval is a fingerprint; otherwise,
+    /// or if that does not go through, it is the AppleScript password prompt.
     /// `privileged: false` runs the same AppleScript without the admin clause (tests).
-    public init(script: RootScript = .production, privileged: Bool = true) {
+    public init(script: RootScript = .production, privileged: Bool = true, sudoPath: String? = nil,
+                touchIDEnabled: @escaping @Sendable () -> Bool = { TunnelLauncher.isTouchIDEnabledForSudo() }) {
         self.script = script
         self.privileged = privileged
+        self.sudoPath = sudoPath
+        self.touchIDEnabled = touchIDEnabled
+    }
+
+    public static func isTouchIDEnabledForSudo(config: String = "/etc/pam.d/sudo_local") -> Bool {
+        guard let text = try? String(contentsOfFile: config, encoding: .utf8) else { return false }
+        return text.split(whereSeparator: \.isNewline).contains { line in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            return fields.count >= 3 && fields[0] == "auth" && fields[1] == "sufficient"
+                && fields[2].hasPrefix("pam_tid.so")
+        }
+    }
+
+    private func approveAndRunLauncher(fifo: String, openconnect: String,
+                                       prompt: String) async throws -> (Int32, String, String) {
+        if let sudoPath, touchIDEnabled() {
+            // -k: always ask, never ride on a cached sudo timestamp. The launcher itself exits 0
+            // whatever happens, so a non-zero status means sudo did not let us in.
+            let arguments = ["-k", "/bin/bash", "-p", "-c", script.launcher,
+                             "uottawa-vpn-launch", fifo, openconnect, script.supervisor]
+            let result = try await Self.run(sudoPath, arguments)
+            try Task.checkCancellation()
+            if result.0 == 0 { return result }
+        }
+        let arguments = Self.osascriptArguments(script: script, privileged: privileged,
+                                                fifo: fifo, openconnect: openconnect, prompt: prompt)
+        return try await Self.run("/usr/bin/osascript", arguments)
     }
 
     static func osascriptArguments(script: RootScript, privileged: Bool,
@@ -58,9 +90,8 @@ public struct TunnelLauncher: TunnelLaunching {
             throw TunnelError.launchFailed("cannot create control pipe")
         }
 
-        let args = Self.osascriptArguments(script: script, privileged: privileged,
-                                           fifo: fifo, openconnect: openconnect, prompt: prompt)
-        let (status, stdout, stderr) = try await Self.runOsascript(args)
+        let (status, stdout, stderr) = try await approveAndRunLauncher(
+            fifo: fifo, openconnect: openconnect, prompt: prompt)
         try Task.checkCancellation()
         guard status == 0 else {
             if stderr.contains("-128") { throw TunnelError.authorizationCancelled }
@@ -95,9 +126,9 @@ public struct TunnelLauncher: TunnelLaunching {
         return handle
     }
 
-    private static func runOsascript(_ arguments: [String]) async throws -> (Int32, String, String) {
+    private static func run(_ executable: String, _ arguments: [String]) async throws -> (Int32, String, String) {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         let out = Pipe(), err = Pipe()
         process.standardInput = FileHandle.nullDevice

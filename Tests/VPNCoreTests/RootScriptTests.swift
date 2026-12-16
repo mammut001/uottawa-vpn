@@ -345,6 +345,44 @@ final class RootScriptTests: XCTestCase {
         XCTAssertNotEqual(getpgid(pid), getpgrp())
     }
 
+    private func launchThroughFakeSudo(_ body: String, touchID: Bool) async throws {
+        let sudo = dir + "/fake-sudo"
+        try writeExecutable("#!/bin/bash\nprintf '%s\\n' \"$1\" >> \"$(dirname \"$0\")/sudo-called\"\n" + body, to: sudo)
+        let handle = try await TunnelLauncher(script: script, privileged: false, sudoPath: sudo,
+                                              touchIDEnabled: { touchID })
+            .launch(auth, openconnect: fake, prompt: "unused")
+        handles.append(handle)
+        try await waitUntil("tunnel up") { self.status.isConfigured }
+    }
+
+    func testApprovalThroughSudoNeverUsesACachedTimestamp() async throws {
+        try await launchThroughFakeSudo(#"shift; exec "$@""#, touchID: true)
+        XCTAssertEqual(readFile(dir + "/sudo-called"), "-k\n")
+    }
+
+    func testFallsBackToThePasswordPromptWhenTouchIDFails() async throws {
+        // privileged: false, so the fallback is the same AppleScript without the admin clause.
+        try await launchThroughFakeSudo("exit 1", touchID: true)
+        XCTAssertEqual(readFile(dir + "/sudo-called"), "-k\n")
+    }
+
+    func testSudoIsNotUsedUnlessTouchIDIsEnabledForIt() async throws {
+        try await launchThroughFakeSudo("exit 1", touchID: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/sudo-called"))
+    }
+
+    func testDetectsTouchIDForSudo() throws {
+        let path = dir + "/sudo_local"
+        XCTAssertFalse(TunnelLauncher.isTouchIDEnabledForSudo(config: path))
+        for (text, expected) in [("auth       sufficient     pam_tid.so\n", true),
+                                 ("# comment\nauth sufficient pam_tid.so", true),
+                                 ("#auth       sufficient     pam_tid.so\n", false),
+                                 ("", false)] {
+            try text.write(toFile: path, atomically: true, encoding: .utf8)
+            XCTAssertEqual(TunnelLauncher.isTouchIDEnabledForSudo(config: path), expected, text)
+        }
+    }
+
     func testSupervisorGivesUpIfTheAppNeverShowsUp() async throws {
         let fifo = dir + "/control"
         XCTAssertEqual(mkfifo(fifo, 0o600), 0)

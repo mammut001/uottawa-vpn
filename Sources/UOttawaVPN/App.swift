@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         processes: SystemProcessLister(),
         credentials: KeychainStore(),
         makeAuthenticator: { openconnect, server in AuthDriver(executable: openconnect, server: server.url) },
-        launcher: TunnelLauncher(),
+        launcher: TunnelLauncher(sudoPath: "/usr/bin/sudo"),
         notifier: notifier,
         adminPrompt: { String(localized: "uOttawa VPN needs an administrator password to set up the VPN tunnel.") },
         unlockReason: { String(localized: "use your saved uOttawa VPN login") }
