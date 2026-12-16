@@ -275,10 +275,13 @@ final class RootScriptTests: XCTestCase {
 
     // MARK: without osascript, to control who holds the FIFO
 
-    private func startLauncherDirectly(fifo: String) throws {
+    private func startLauncherDirectly(fifo: String, ignoringSIGTERM: Bool = false) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-p", "-c", script.launcher, "test-launch", fifo, fake, script.supervisor]
+        let launch = ["-p", "-c", script.launcher, "test-launch", fifo, fake, script.supervisor]
+        p.arguments = ignoringSIGTERM
+            ? ["-c", #"trap '' TERM; exec /bin/bash "$@""#, "ignore-term"] + launch
+            : launch
         let out = Pipe()
         p.standardOutput = out
         try p.run()
@@ -301,6 +304,29 @@ final class RootScriptTests: XCTestCase {
         try await waitUntil("tunnel up") { self.status.isConfigured }
         try await Task.sleep(nanoseconds: 700_000_000)
         XCTAssertNil(status.exitStatus, "tunnel must stay up while the app is alive")
+
+        kill(app.processIdentifier, SIGKILL)
+        try await waitUntil("exit marker") { self.status.exitStatus != nil }
+        XCTAssertEqual(status.exitStatus, "0")
+        XCTAssertEqual(readFile(dir + "/disconnected"), "yes\n")
+    }
+
+    /// Regression: the administrator context of `do shell script` ignores SIGTERM. Without a
+    /// reset the watchdog could not be cancelled and killed the supervisor before it connected.
+    func testConnectsAndDisconnectsWhenStartedWithSIGTERMIgnored() async throws {
+        let fifo = dir + "/control"
+        XCTAssertEqual(mkfifo(fifo, 0o600), 0)
+        try startLauncherDirectly(fifo: fifo, ignoringSIGTERM: true)
+
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: "/bin/bash")
+        app.arguments = ["-c", #"exec 9>"$1"; printf '%s\n' 'c=1' 'pin-sha256:AAAA=' '' 'https://vpn.example.test/' >&9; exec /bin/sleep 120"#, "fake-app", fifo]
+        try app.run()
+        defer { if app.isRunning { kill(app.processIdentifier, SIGKILL) } }
+
+        try await waitUntil("tunnel up") { self.status.isConfigured || self.status.exitStatus != nil }
+        XCTAssertNil(status.error)
+        XCTAssertNil(status.exitStatus)
 
         kill(app.processIdentifier, SIGKILL)
         try await waitUntil("exit marker") { self.status.exitStatus != nil }
