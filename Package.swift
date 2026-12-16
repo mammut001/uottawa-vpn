@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "VPNCore"),
+        .executableTarget(name: "UOttawaVPN", dependencies: ["VPNCore"]),
         .testTarget(name: "VPNCoreTests", dependencies: ["VPNCore"]),
     ]
 )
