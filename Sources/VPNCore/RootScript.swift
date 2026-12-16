@@ -86,11 +86,15 @@ public struct RootScript: Sendable {
         chmod 755 "$dir" || fail 'cannot set run directory mode'
         rm -f "$log"
         ( set -C; : > "$log" ) || fail 'cannot create log'
-        # `do shell script ... with administrator privileges` starts us with SIGTERM ignored. That
-        # is inherited, and bash cannot undo a signal that was ignored when it started, so reset
-        # dispositions and the mask first: the supervisor stops its children with SIGTERM.
+        # Two things about how `do shell script ... with administrator privileges` starts us:
+        # SIGTERM is ignored. That is inherited, and bash cannot undo a signal that was ignored
+        # when it started, so reset dispositions and the mask: the supervisor stops its
+        # children with SIGTERM.
+        # And we belong to the authorization service, which launchd idle-exits after about two
+        # minutes, killing its process group. setsid takes the tunnel out of it.
         unset PERL5LIB PERL5OPT PERLLIB PERL5DB
         /usr/bin/perl -e 'use POSIX ();
+          POSIX::setsid() != -1 or die "setsid: $!";
           POSIX::sigprocmask(POSIX::SIG_SETMASK(), POSIX::SigSet->new()) or die "sigprocmask: $!";
           $SIG{$_} = "DEFAULT" for qw(HUP INT QUIT PIPE ALRM TERM CHLD);
           exec { $ARGV[0] } @ARGV;

@@ -334,6 +334,17 @@ final class RootScriptTests: XCTestCase {
         XCTAssertEqual(readFile(dir + "/disconnected"), "yes\n")
     }
 
+    /// Regression: launchd idle-exits the authorization service about two minutes after the
+    /// admin prompt and takes what is left of its process group with it. The tunnel must not
+    /// belong to whatever started the launcher.
+    func testTunnelRunsInItsOwnSession() async throws {
+        _ = try await launch()
+        try await waitUntil("tunnel up") { self.status.isConfigured }
+        let pid = try XCTUnwrap(status.pid)
+        XCTAssertNotEqual(getsid(pid), getsid(0))
+        XCTAssertNotEqual(getpgid(pid), getpgrp())
+    }
+
     func testSupervisorGivesUpIfTheAppNeverShowsUp() async throws {
         let fifo = dir + "/control"
         XCTAssertEqual(mkfifo(fifo, 0o600), 0)
