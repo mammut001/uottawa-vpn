@@ -19,34 +19,17 @@ enum Main {
 struct UOttawaVPNApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
+    // The UI lives in a status item popover (see StatusItemController). This empty scene
+    // only exists so SwiftUI sets up the app and its Edit menu (copy and paste in fields).
     var body: some Scene {
-        MenuBarExtra {
-            PanelView(controller: delegate.controller)
-        } label: {
-            MenuBarIcon(state: delegate.controller.state)
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
-
-struct MenuBarIcon: View {
-    let state: ConnectionState
-
-    var body: some View {
-        switch state {
-        case .connected:
-            Image(systemName: "checkmark.shield.fill").accessibilityLabel(Text("Connected"))
-        case .connecting, .challenge, .disconnecting:
-            Image(systemName: "shield.lefthalf.filled").accessibilityLabel(Text("Connecting"))
-        case .disconnected, .failed:
-            Image(systemName: "shield").accessibilityLabel(Text("Disconnected"))
-        }
+        Settings { EmptyView() }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let notifier = SystemNotifier()
+    private var statusItem: StatusItemController?
 
     lazy var controller: ConnectionController = ConnectionController(dependencies: .init(
         locateOpenConnect: { OpenConnect.locate() },
@@ -61,6 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         notifier.start()
+        let controller = self.controller
+        statusItem = StatusItemController(content: PanelView(controller: controller),
+                                          state: { controller.state })
     }
 
     func applicationWillTerminate(_ notification: Notification) {
