@@ -2,7 +2,8 @@
 
 A tiny SwiftUI menu bar app for macOS that connects to the University of Ottawa
 AnyConnect VPN through [OpenConnect](https://www.infradead.org/openconnect/).
-Not affiliated with the University of Ottawa. No university logo or branding assets.
+Not affiliated with the University of Ottawa. The app icon uses the university's Tabaret Hall
+mark (added for the public release at the author's decision) and the app is labelled unofficial.
 
 ## UI
 

@@ -162,7 +162,7 @@ private struct LoginForm: View {
             .autocorrectionDisabled()
         SecureField("Password", text: $password)
             .textFieldStyle(.roundedBorder)
-        Toggle("Remember in Keychain (Touch ID)", isOn: $remember)
+        Toggle("Remember in Keychain", isOn: $remember)
             .toggleStyle(.checkbox)
         WideButton(title: "Connect", prominent: true) {
             let secret = password
@@ -183,7 +183,8 @@ private struct SavedLoginView: View {
         } icon: {
             Image(systemName: "person.crop.circle")
         }
-        WideButton(title: "Connect with Touch ID", prominent: true, action: actions.connectSaved)
+        WideButton(title: TunnelLauncher.isTouchIDEnabledForSudo() ? "Connect with Touch ID" : "Connect",
+                   prominent: true, action: actions.connectSaved)
         HStack {
             Spacer()
             Button("Forget", action: actions.forget)

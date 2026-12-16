@@ -8,7 +8,7 @@
 "Employee" = "Employee";
 "Username" = "Username";
 "Password" = "Password";
-"Remember in Keychain (Touch ID)" = "Remember in Keychain (Touch ID)";
+"Remember in Keychain" = "Remember in Keychain";
 "Connect" = "Connect";
 "Connect with Touch ID" = "Connect with Touch ID";
 "Forget" = "Forget";

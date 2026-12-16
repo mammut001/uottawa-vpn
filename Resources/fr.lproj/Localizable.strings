@@ -8,7 +8,7 @@
 "Employee" = "Personnel";
 "Username" = "Nom d’utilisateur";
 "Password" = "Mot de passe";
-"Remember in Keychain (Touch ID)" = "Mémoriser dans le trousseau (Touch ID)";
+"Remember in Keychain" = "Mémoriser dans le trousseau";
 "Connect" = "Se connecter";
 "Connect with Touch ID" = "Se connecter avec Touch ID";
 "Forget" = "Oublier";

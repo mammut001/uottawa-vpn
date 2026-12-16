@@ -8,7 +8,7 @@
 "Employee" = "教职员工";
 "Username" = "用户名";
 "Password" = "密码";
-"Remember in Keychain (Touch ID)" = "存入钥匙串（触控 ID）";
+"Remember in Keychain" = "存入钥匙串";
 "Connect" = "连接";
 "Connect with Touch ID" = "用触控 ID 连接";
 "Forget" = "忘记此账号";
