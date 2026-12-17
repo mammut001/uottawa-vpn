@@ -5,6 +5,12 @@
 <p align="center">Connect to the University of Ottawa VPN from the macOS menu bar. No Cisco AnyConnect needed.</p>
 
 <p align="center">
+<a href="https://github.com/mammut001/uottawa-vpn/releases/download/v0.2.0/uOttawa-VPN-demo.mp4"><img src="docs/demo.gif" width="720" alt="How to install and connect, in English and French"></a>
+<br>
+<sub><a href="https://github.com/mammut001/uottawa-vpn/releases/download/v0.2.0/uOttawa-VPN-demo.mp4">HD video · Vidéo HD</a></sub>
+</p>
+
+<p align="center">
 <img src="docs/mfa.png" width="280" alt="Entering the Microsoft verification code">
 <img src="docs/connected.png" width="280" alt="Connected, showing the public IP">
 </p>
@@ -14,7 +20,7 @@
 > The uOttawa name and the Tabaret Hall mark belong to the University of Ottawa. For official support, use
 > [the university's VPN instructions](https://www.uottawa.ca/about-us/information-technology/services/internet/vpn).
 
-[English](#install) · [中文](#中文)
+[English](#install) · [Français](#français) · [中文](#中文)
 
 ## Install
 
@@ -65,6 +71,46 @@ open "dist/uOttawa VPN.app"
 
 OpenConnect is bundled only when the app is signed with a Developer ID. Without one, `brew install openconnect`
 and the app will use that. Tests: `swift test`.
+
+---
+
+## Français
+
+Connectez-vous au RPV de l’Université d’Ottawa depuis la barre des menus de macOS, sans Cisco AnyConnect.
+
+**Projet étudiant non officiel, qui n’est ni réalisé, ni affilié, ni approuvé par l’Université d’Ottawa.**
+Le nom uOttawa et le symbole du pavillon Tabaret appartiennent à l’Université d’Ottawa. Pour le soutien officiel, consultez
+[les instructions de l’Université](https://www.uottawa.ca/notre-universite/technologies-information/services/logiciels/rpv).
+
+### Installation
+
+macOS 14 ou plus récent. Rien d’autre à installer : OpenConnect est intégré.
+
+1. Téléchargez `uOttawa-VPN.zip` depuis la [dernière version](https://github.com/mammut001/uottawa-vpn/releases/latest),
+   décompressez-le et glissez **uOttawa VPN** dans Applications. L’app est signée et notariée par Apple.
+2. Ouvrez-la et cliquez sur le bouclier dans la barre des menus.
+
+Pour vous connecter : entrez votre identifiant uoAccess (une seule fois si vous le mémorisez dans le trousseau), cliquez sur
+Se connecter, approuvez avec le mot de passe de votre Mac, puis tapez le code de vérification Microsoft.
+
+Pour approuver avec Touch ID, activez Touch ID pour `sudo` (commande dans la section anglaise ci-dessus). Attention, ce réglage
+est global : **toutes** les commandes `sudo` de votre Mac accepteront alors votre empreinte.
+
+### Vos données
+
+- Votre mot de passe uoAccess n’est envoyé qu’à `uovpn.uottawa.ca`, par OpenConnect. Il n’est conservé que si vous cochez
+  « Mémoriser dans le trousseau », et l’app ne le lit qu’après que vous avez approuvé une connexion.
+- Une fois connectée, l’app fait une requête à `https://api.ipify.org` pour afficher votre adresse IP publique.
+- Aucune statistique, aucun autre serveur.
+
+### Limites connues
+
+- Le tunnel exige les droits root, chaque connexion demande donc votre approbation. Avant de lancer quoi que ce soit en root,
+  l’app copie son `openconnect` et son `vpnc-script` intégrés dans un dossier appartenant à root et vérifie ces copies
+  (signature du code et SHA-256).
+- Seul le point d’accès des **étudiants aux cycles supérieurs** a été testé. Celui du personnel ne l’a pas été.
+- Développée et testée sur Apple Silicon. La version Intel est incluse mais n’a pas été testée.
+- Tout le trafic passe par l’Université pendant la connexion.
 
 ---
 
