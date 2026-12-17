@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import VPNCore
 
@@ -403,6 +404,111 @@ final class RootScriptTests: XCTestCase {
         try await waitUntil("exit marker") { self.status.exitStatus != nil }
         XCTAssertEqual(status.error, "cancelled before connecting")
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/argv"))
+    }
+
+    // MARK: openconnect shipped inside the app
+
+    /// A fake app bundle whose helper is an ad-hoc signed stand-in for openconnect.
+    private func makeBundle() throws -> String {
+        let contents = dir + "/Some App.app/Contents"
+        try FileManager.default.createDirectory(atPath: contents + "/Helpers", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: contents + "/Resources", withIntermediateDirectories: true)
+        let helper = contents + "/Helpers/openconnect"
+        try writeExecutable("""
+        #!/bin/bash
+        out=\(RootScript.shellQuote(dir))
+        printf '%s\\n' "$0" > "$out/ran"
+        printf '%s\\n' "$@" > "$out/argv"
+        IFS= read -r cookie
+        trap 'exit 0' TERM
+        echo "Configured as 192.0.2.10, with SSL connected and DTLS connected"
+        n=0
+        while [ $n -lt 300 ]; do sleep 0.2; n=$((n + 1)); done
+        """, to: helper)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        p.arguments = ["--force", "--sign", "-", "--identifier", "test.helper", helper]
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0)
+        try "#!/bin/sh\nexit 0\n".write(toFile: contents + "/Resources/vpnc-script", atomically: true, encoding: .utf8)
+        script.allowedExecutables = []
+        script.helperRequirement = #"identifier "test.helper""#
+        script.vpncScriptSHA256 = sha256(of: contents + "/Resources/vpnc-script")
+        return helper
+    }
+
+    private func sha256(of path: String) -> String {
+        SHA256.hash(data: FileManager.default.contents(atPath: path)!)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func assertHelperRefused(_ helper: String, _ message: String,
+                                     file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            let handle = try await TunnelLauncher(script: script, privileged: false)
+                .prepare(openconnect: helper, prompt: "unused")
+            handles.append(handle)
+            XCTFail("was not refused", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? TunnelError, .launchFailed(message), file: file, line: line)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir + "/ran"), file: file, line: line)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: script.runDirectory + "/bin"), file: file, line: line)
+    }
+
+    func testBundledHelperRunsFromTheRootOwnedCopy() async throws {
+        let helper = try makeBundle()
+        let handle = try await TunnelLauncher(script: script, privileged: false)
+            .prepare(openconnect: helper, prompt: "unused")
+        handles.append(handle)
+        try handle.start(auth)
+        try await waitUntil("tunnel up") { self.status.isConfigured }
+        XCTAssertEqual(readFile(dir + "/ran"), script.runDirectory + "/bin/openconnect\n")
+        XCTAssertTrue(readFile(dir + "/argv").contains("--script\n\(script.runDirectory)/bin/vpnc-script\n"))
+    }
+
+    func testReplacedHelperIsNotRun() async throws {
+        let helper = try makeBundle()
+        try FileManager.default.removeItem(atPath: helper)
+        try writeExecutable("#!/bin/bash\ntouch \(RootScript.shellQuote(dir + "/ran"))\n", to: helper)
+        await assertHelperRefused(helper, "bundled openconnect failed its signature check")
+    }
+
+    func testHelperSignedBySomeoneElseIsNotRun() async throws {
+        let helper = try makeBundle()
+        script.helperRequirement = RootScript.releaseHelperRequirement
+        await assertHelperRefused(helper, "bundled openconnect failed its signature check")
+    }
+
+    func testModifiedVpncScriptIsRefused() async throws {
+        let helper = try makeBundle()
+        try "#!/bin/sh\necho gotcha\n".write(toFile: dir + "/Some App.app/Contents/Resources/vpnc-script",
+                                             atomically: true, encoding: .utf8)
+        await assertHelperRefused(helper, "bundled vpnc-script has been modified")
+    }
+
+    func testSymlinkedHelperFilesAreRefused() async throws {
+        let helper = try makeBundle()
+        let vpnc = dir + "/Some App.app/Contents/Resources/vpnc-script"
+        try FileManager.default.moveItem(atPath: vpnc, toPath: dir + "/elsewhere-script")
+        try FileManager.default.createSymbolicLink(atPath: vpnc, withDestinationPath: dir + "/elsewhere-script")
+        await assertHelperRefused(helper, "bundled vpnc-script is not a regular file")
+    }
+
+    func testPinnedHashMatchesTheShippedVpncScript() {
+        let shipped = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/vpnc-script").path
+        XCTAssertEqual(sha256(of: shipped), RootScript.bundledVpncScriptSHA256)
+    }
+
+    func testBundledOpenconnectIsPreferred() {
+        XCTAssertEqual(OpenConnect.locate(bundled: "/x/Contents/Helpers/openconnect", in: ["/usr/bin/true"]),
+                       "/x/Contents/Helpers/openconnect")
+        XCTAssertEqual(OpenConnect.locate(bundled: nil, in: ["/usr/bin/true"]), "/usr/bin/true")
+        XCTAssertNil(OpenConnect.bundledPath(in: URL(fileURLWithPath: dir)))
     }
 
     func testSupervisorGivesUpIfTheAppNeverShowsUp() async throws {

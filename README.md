@@ -18,12 +18,11 @@
 
 ## Install
 
-Requires macOS 14+ and [Homebrew](https://brew.sh).
+Requires macOS 14+. Nothing else to install: OpenConnect is built in.
 
-1. `brew install openconnect`
-2. Download `uOttawa-VPN.zip` from the [latest release](https://github.com/mammut001/uottawa-vpn/releases/latest),
+1. Download `uOttawa-VPN.zip` from the [latest release](https://github.com/mammut001/uottawa-vpn/releases/latest),
    unzip it and move **uOttawa VPN** to Applications. It is signed and notarized.
-3. Open it and click the shield in the menu bar.
+2. Open it and click the shield in the menu bar.
 
 Connecting: enter your uoAccess login (only once if you save it to the Keychain), click Connect, approve with
 your Mac password, then type the Microsoft verification code. The interface is in English, French and Simplified Chinese.
@@ -48,21 +47,24 @@ Undo it with `sudo rm /etc/pam.d/sudo_local`. (If that file already exists, add 
 
 ## Known limitations
 
-- **Read this first.** The app runs Homebrew's `openconnect` and `vpnc-script` as root, and both are writable
-  by your user. This is the same exposure as running `sudo openconnect` by hand: malware already running as
-  your user could replace them and gain root the next time you approve a connection.
+- The tunnel needs root, so each connection asks for your approval. Before running anything as root, the app
+  copies its built-in `openconnect` and `vpnc-script` to a root-owned directory and checks the copies (code
+  signature and SHA-256). A build from source without the built-in copy falls back to Homebrew's `openconnect`,
+  which your user can modify.
+- Developed and tested on Apple Silicon. The Intel build is included but has not been tested.
 - Only the **graduate student** endpoint has been tested. The employee endpoint is untested.
 - All traffic goes through the university while connected.
 
 ## Build from source
 
 ```sh
-brew install openconnect
+scripts/build-openconnect.sh   # once: compiles OpenConnect + OpenSSL from checksummed sources
 scripts/build-app.sh
 open "dist/uOttawa VPN.app"
 ```
 
-Tests: `swift test`.
+OpenConnect is bundled only when the app is signed with a Developer ID. Without one, `brew install openconnect`
+and the app will use that. Tests: `swift test`.
 
 ---
 
@@ -74,12 +76,11 @@ Tests: `swift test`.
 
 ### 安装
 
-需要 macOS 14+ 和 [Homebrew](https://brew.sh)。
+需要 macOS 14+。不用装别的，OpenConnect 已经内置。
 
-1. `brew install openconnect`
-2. 从 [最新 Release](https://github.com/mammut001/uottawa-vpn/releases/latest) 下载 `uOttawa-VPN.zip`，
+1. 从 [最新 Release](https://github.com/mammut001/uottawa-vpn/releases/latest) 下载 `uOttawa-VPN.zip`，
    解压后把 **uOttawa VPN** 拖进「应用程序」。已签名并经过 Apple 公证。
-3. 打开，点菜单栏里的盾牌。
+2. 打开，点菜单栏里的盾牌。
 
 连接时：输 uoAccess 账号（存进钥匙串的话只输一次）、点连接、输 Mac 密码授权、输 Microsoft 验证码。
 
@@ -93,11 +94,18 @@ Tests: `swift test`.
 
 ### 已知限制
 
-- **请先读这条。** app 会以 root 运行 Homebrew 装的 `openconnect` 和 `vpnc-script`，而这两个文件你的用户可写。
-  风险与手动执行 `sudo openconnect` 相同：已经以你身份运行的恶意程序可以替换它们，并在你下次授权连接时获得 root。
+- 建隧道需要 root，所以每次连接都要你授权一次。以 root 运行之前，app 会先把内置的 `openconnect` 和 `vpnc-script`
+  复制到只有 root 能改的目录，并校验副本（代码签名和 SHA-256）。自己从源码编、没有内置时会退回用 Homebrew 的 `openconnect`，
+  那一份你的用户可以改。
+- 在 Apple Silicon 上开发和测试。Intel 版本已包含，但没有实测过。
 - 只测试过**研究生**入口，教职员工入口未测试。
 - 连接期间所有流量都经过学校网络。
 
 ## License
 
-MIT for the code. The university's name and marks are not covered by it.
+MIT for the code in this repository. The university's name and marks are not covered by it.
+
+Release builds include [OpenConnect](https://www.infradead.org/openconnect/) 9.21 (LGPL-2.1) statically linked with
+[OpenSSL](https://www.openssl.org/) 3.5 (Apache-2.0), built by `scripts/build-openconnect.sh`, and
+[vpnc-script](https://gitlab.com/openconnect/vpnc-scripts) (GPL-2.0-or-later). License texts are in
+[`Resources/licenses`](Resources/licenses).

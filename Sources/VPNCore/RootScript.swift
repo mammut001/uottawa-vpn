@@ -19,10 +19,21 @@ public struct RootScript: Sendable {
     public var openTimeout: Int
     public var cookieTimeout: Int
     public var killAfter: Int
+    /// Code signing requirement the openconnect shipped inside the app must satisfy.
+    public var helperRequirement: String
+    /// SHA-256 of the vpnc-script shipped inside the app (Resources/vpnc-script).
+    public var vpncScriptSHA256: String
+
+    public static let releaseHelperRequirement = #"anchor apple generic and identifier "io.github.mammut001.uottawavpn.openconnect" and certificate leaf[subject.OU] = "Z5D5N7CU6L""#
+    public static let bundledVpncScriptSHA256 = "f0c4d936a382f07711263242699b5e2d85d1ace37136bb78785d352997c17742"
 
     public init(runDirectory: String, allowedExecutables: [String], runningCheck: [String],
                 allowedDomain: String, extraArguments: [String] = [],
-                openTimeout: Int = 30, cookieTimeout: Int = 600, killAfter: Int = 30) {
+                openTimeout: Int = 30, cookieTimeout: Int = 600, killAfter: Int = 30,
+                helperRequirement: String = RootScript.releaseHelperRequirement,
+                vpncScriptSHA256: String = RootScript.bundledVpncScriptSHA256) {
+        self.helperRequirement = helperRequirement
+        self.vpncScriptSHA256 = vpncScriptSHA256
         self.runDirectory = runDirectory
         self.allowedExecutables = allowedExecutables
         self.runningCheck = runningCheck
@@ -54,11 +65,13 @@ public struct RootScript: Sendable {
         LC_ALL=C
         TZ=UTC
         export PATH LC_ALL TZ
+        unset PERL5LIB PERL5OPT PERLLIB PERL5DB
         """
     }
 
     private var executableCase: String {
-        allowedExecutables.map(Self.shellQuote).joined(separator: "|")
+        // An empty list still has to be a valid case pattern; '' matches no real path.
+        allowedExecutables.isEmpty ? "''" : allowedExecutables.map(Self.shellQuote).joined(separator: "|")
     }
 
     /// Foreground part, run by `do shell script`. Arguments: fifo, openconnect path, supervisor text.
@@ -72,8 +85,10 @@ public struct RootScript: Sendable {
         dir=\(Self.shellQuote(runDirectory))
         log=\(Self.shellQuote(logPath))
         fail() { printf 'ERROR %s\\n' "$1"; exit 0; }
+        bundled=
         case "$oc" in
           \(executableCase)) ;;
+          /*/Contents/Helpers/openconnect) bundled=1 ;;
           *) fail 'unexpected openconnect path' ;;
         esac
         [ -x "$oc" ] || fail 'openconnect is not executable'
@@ -86,6 +101,30 @@ public struct RootScript: Sendable {
         mkdir -p "$dir" || fail 'cannot create run directory'
         [ -d "$dir" ] && [ -O "$dir" ] || fail 'run directory has the wrong owner'
         chmod 755 "$dir" || fail 'cannot set run directory mode'
+        # The app bundle is writable by the user, so what is in it is never run as root
+        # directly. Copy first, into a directory only root can touch, then check the copies.
+        script=
+        bin="$dir/bin"
+        rm -rf "$bin"
+        if [ -n "$bundled" ]; then
+          vpnc=${oc%/Helpers/openconnect}/Resources/vpnc-script
+          [ -f "$oc" ] && [ ! -L "$oc" ] || fail 'bundled openconnect is not a regular file'
+          [ -f "$vpnc" ] && [ ! -L "$vpnc" ] || fail 'bundled vpnc-script is not a regular file'
+          ( umask 077; mkdir "$bin" ) || fail 'cannot create helper directory'
+          cp "$oc" "$bin/openconnect" && cp "$vpnc" "$bin/vpnc-script" || fail 'cannot copy bundled helper'
+          if ! codesign --verify --strict --test-requirement \(Self.shellQuote("=" + helperRequirement)) "$bin/openconnect" >/dev/null 2>&1; then
+            rm -rf "$bin"
+            fail 'bundled openconnect failed its signature check'
+          fi
+          sum=$(shasum -a 256 < "$bin/vpnc-script")
+          if [ "${sum%% *}" != \(Self.shellQuote(vpncScriptSHA256)) ]; then
+            rm -rf "$bin"
+            fail 'bundled vpnc-script has been modified'
+          fi
+          chmod 755 "$bin" "$bin/openconnect" "$bin/vpnc-script" || fail 'cannot set helper mode'
+          oc="$bin/openconnect"
+          script="$bin/vpnc-script"
+        fi
         rm -f "$log"
         ( set -C; : > "$log" ) || fail 'cannot create log'
         # Two things about how `do shell script ... with administrator privileges` starts us:
@@ -94,19 +133,19 @@ public struct RootScript: Sendable {
         # children with SIGTERM.
         # And we belong to the authorization service, which launchd idle-exits after about two
         # minutes, killing its process group. setsid takes the tunnel out of it.
-        unset PERL5LIB PERL5OPT PERLLIB PERL5DB
         /usr/bin/perl -e 'use POSIX ();
           POSIX::setsid() != -1 or die "setsid: $!";
           POSIX::sigprocmask(POSIX::SIG_SETMASK(), POSIX::SigSet->new()) or die "sigprocmask: $!";
           $SIG{$_} = "DEFAULT" for qw(HUP INT QUIT PIPE ALRM TERM CHLD);
           exec { $ARGV[0] } @ARGV;
           die "exec: $!";' \\
-          /bin/bash -p -c "$supervisor" uottawa-vpn-supervisor "$fifo" "$oc" </dev/null >>"$log" 2>&1 &
+          /bin/bash -p -c "$supervisor" uottawa-vpn-supervisor "$fifo" "$oc" "$script" </dev/null >>"$log" 2>&1 &
         printf 'OK\\n'
         """
     }
 
-    /// Background part. Arguments: fifo, openconnect path. stdout/stderr are the log.
+    /// Background part. Arguments: fifo, openconnect path, vpnc-script path (empty for
+    /// openconnect's own default). stdout/stderr are the log.
     ///
     /// The app holds the only write end of the FIFO for as long as the tunnel should live.
     /// A line or EOF on it (Disconnect, Quit, crash, SIGKILL of the app) stops openconnect
@@ -117,6 +156,7 @@ public struct RootScript: Sendable {
         \(preamble)
         fifo=$1
         oc=$2
+        script=${3:-}
         trap '' HUP
         die() {
           printf '__UOVPN_ERROR__ %s\\n' "$1"
@@ -124,7 +164,7 @@ public struct RootScript: Sendable {
           exit 1
         }
         case "$oc" in
-          \(executableCase)) ;;
+          \(executableCase)|\(Self.shellQuote(runDirectory + "/bin/openconnect"))) ;;
           *) die 'unexpected openconnect path' ;;
         esac
 
@@ -175,6 +215,7 @@ public struct RootScript: Sendable {
 
         args=(--protocol=anyconnect --cookie-on-stdin --non-inter --servercert "$fingerprint")
         [ -z "$resolve" ] || args=("${args[@]}" --resolve "$resolve")
+        [ -z "$script" ] || args=("${args[@]}" --script "$script")
         args=("${args[@]}" \(extra) "$url")
 
         # printf is a builtin: the cookie goes through a pipe, never through argv or the environment.

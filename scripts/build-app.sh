@@ -4,6 +4,9 @@
 #   CONFIG=debug scripts/build-app.sh
 #   SIGN_IDENTITY=- scripts/build-app.sh   force ad-hoc signing
 #   RELEASE=1 scripts/build-app.sh         universal binary, secure timestamp (for notarization)
+#
+# If scripts/build-openconnect.sh has been run and a Developer ID is available, openconnect
+# is bundled into the app. Otherwise the app uses a Homebrew openconnect at run time.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,6 +39,19 @@ if [ -z "$identity" ]; then
   identity=$(security find-identity -v -p codesigning \
     | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1 || true)
   [ -n "$identity" ] || identity=-
+fi
+
+helper=vendor/openconnect/openconnect
+if [ -f "$helper" ] && [ "$identity" != "-" ]; then
+  mkdir -p "$app/Contents/Helpers"
+  cp "$helper" "$app/Contents/Helpers/openconnect"
+  cp Resources/vpnc-script "$app/Contents/Resources/"
+  cp -R Resources/licenses "$app/Contents/Resources/"
+  codesign --force --options runtime "$timestamp" --identifier io.github.mammut001.uottawavpn.openconnect \
+    --sign "$identity" "$app/Contents/Helpers/openconnect"
+elif [ -n "${RELEASE:-}" ]; then
+  echo "A release needs the bundled openconnect (scripts/build-openconnect.sh) and a Developer ID." >&2
+  exit 1
 fi
 
 codesign --force --options runtime "$timestamp" --sign "$identity" "$app"

@@ -15,7 +15,8 @@ final class RealOpenConnectTests: XCTestCase {
     override func setUpWithError() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["UOVPN_REAL_OPENCONNECT"] == "1",
                           "set UOVPN_REAL_OPENCONNECT=1 to run against the real openconnect")
-        openconnect = try XCTUnwrap(OpenConnect.locate())
+        openconnect = try XCTUnwrap(ProcessInfo.processInfo.environment["UOVPN_OPENCONNECT_PATH"]
+            ?? OpenConnect.locate())
         dir = try makeTempDir(self)
         func sh(_ command: String) throws -> String {
             let p = Process()
